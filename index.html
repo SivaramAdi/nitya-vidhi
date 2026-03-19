@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="te">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="theme-color" content="#b5451b">
+  <title>Nitya Vidhi | నిత్య విధి</title>
+  <?!= include('styles'); ?>
+</head>
+<body>
+
+  <!-- ── Header ─────────────────────────────────────────── -->
+  <header class="app-header">
+    <div class="header-inner">
+      <span class="app-logo">🪔</span>
+      <h1 class="app-title">నిత్య విధి</h1>
+      <button id="btn-auth" class="btn-auth" onclick="App.toggleAuth()">
+        <span id="auth-label">Sign In</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ── Loading overlay ────────────────────────────────── -->
+  <div id="loading" class="loading-overlay">
+    <div class="loading-spinner"></div>
+    <p>పంచాంగం లోడ్ అవుతోంది...</p>
+  </div>
+
+  <!-- ── Main content ───────────────────────────────────── -->
+  <main class="app-main" id="app-main" style="display:none">
+
+    <!-- Panchang banner -->
+    <section class="panchang-card">
+      <div class="panchang-date" id="p-date"></div>
+      <div class="panchang-grid">
+        <div class="panchang-item">
+          <span class="p-label">తిథి</span>
+          <span class="p-value" id="p-thithi">—</span>
+        </div>
+        <div class="panchang-item">
+          <span class="p-label">వారం</span>
+          <span class="p-value" id="p-vara">—</span>
+        </div>
+        <div class="panchang-item">
+          <span class="p-label">నక్షత్రం</span>
+          <span class="p-value" id="p-nakshatra">—</span>
+        </div>
+        <div class="panchang-item">
+          <span class="p-label">యోగం</span>
+          <span class="p-value" id="p-yoga">—</span>
+        </div>
+        <div class="panchang-item">
+          <span class="p-label">కరణం</span>
+          <span class="p-value" id="p-karana">—</span>
+        </div>
+        <div class="panchang-item">
+          <span class="p-label">సూర్యోదయం</span>
+          <span class="p-value" id="p-sunrise">—</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Script toggle -->
+    <div class="script-toggle">
+      <button class="script-btn active" data-script="telugu"      onclick="App.setScript('telugu')">తెలుగు</button>
+      <button class="script-btn"        data-script="devanagari"  onclick="App.setScript('devanagari')">देवनागरी</button>
+      <button class="script-btn"        data-script="transliteration" onclick="App.setScript('transliteration')">English</button>
+    </div>
+
+    <!-- Tab bar -->
+    <nav class="tab-bar">
+      <button class="tab-btn active" data-tab="vidhi"   onclick="App.switchTab('vidhi')">విధి</button>
+      <button class="tab-btn"        data-tab="slokams" onclick="App.switchTab('slokams')">శ్లోకాలు</button>
+      <button class="tab-btn"        data-tab="profile" onclick="App.switchTab('profile')">ప్రొఫైల్</button>
+    </nav>
+
+    <!-- Tab: Nitya Vidhi (rituals) -->
+    <section id="tab-vidhi" class="tab-content active">
+      <div id="rituals-list" class="content-list">
+        <p class="empty-msg">విధి లోడ్ అవుతోంది...</p>
+      </div>
+    </section>
+
+    <!-- Tab: Slokams -->
+    <section id="tab-slokams" class="tab-content">
+      <div id="slokams-list" class="content-list">
+        <p class="empty-msg">శ్లోకాలు లోడ్ అవుతోంది...</p>
+      </div>
+    </section>
+
+    <!-- Tab: Profile -->
+    <section id="tab-profile" class="tab-content">
+      <div id="profile-guest" class="profile-section">
+        <p class="profile-prompt">
+          మీ జన్మ వివరాలు నమోదు చేయండి — మీ రాశి, దశ, గోచారం ఆధారంగా వ్యక్తిగత విధి పొందండి.
+        </p>
+        <button class="btn-primary" onclick="App.signIn()">Google తో లాగిన్ అవ్వండి</button>
+        <button class="btn-secondary" onclick="App.continueAsGuest()">అతిథిగా కొనసాగండి</button>
+      </div>
+
+      <div id="profile-form" class="profile-section" style="display:none">
+        <h2 class="section-title">మీ వివరాలు</h2>
+        <label class="form-label">పేరు
+          <input type="text" id="f-name" class="form-input" placeholder="మీ పేరు">
+        </label>
+        <label class="form-label">జన్మ తేదీ
+          <input type="date" id="f-dob" class="form-input">
+        </label>
+        <label class="form-label">జన్మస్థలం
+          <input type="text" id="f-birthplace" class="form-input" placeholder="ఊరు, దేశం">
+        </label>
+        <label class="form-label">అక్షాంశం (Latitude)
+          <input type="number" id="f-lat" class="form-input" step="0.0001" placeholder="17.3850">
+        </label>
+        <label class="form-label">రేఖాంశం (Longitude)
+          <input type="number" id="f-lon" class="form-input" step="0.0001" placeholder="78.4867">
+        </label>
+        <button class="btn-primary" onclick="App.saveProfile()">సేవ్ చేయండి</button>
+      </div>
+
+      <div id="profile-summary" class="profile-section" style="display:none">
+        <h2 class="section-title">మీ జాతకం</h2>
+        <div id="horoscope-summary" class="horoscope-card"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ── Error toast ────────────────────────────────────── -->
+  <div id="toast" class="toast" style="display:none"></div>
+
+  <?!= include('client'); ?>
+</body>
+</html>

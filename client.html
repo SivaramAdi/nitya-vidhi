@@ -1,0 +1,327 @@
+<script>
+/* ============================================================
+   client.html — Nitya Vidhi client-side application logic
+   Communicates with server via google.script.run
+   ============================================================ */
+
+var App = (function () {
+
+  var state = {
+    script:    'telugu',   // active script: telugu | devanagari | transliteration
+    tab:       'vidhi',
+    panchang:  null,
+    content:   null,
+    user:      null,       // null = guest
+    lat:       null,
+    lon:       null,
+  };
+
+  // ----------------------------------------------------------
+  // Boot
+  // ----------------------------------------------------------
+
+  function init() {
+    getLocation(function (lat, lon) {
+      state.lat = lat;
+      state.lon = lon;
+      loadPanchang(lat, lon);
+    });
+  }
+
+  function getLocation(callback) {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        function (pos) { callback(pos.coords.latitude, pos.coords.longitude); },
+        function ()    { callback(17.5, 78.5); }  // fallback: Hyderabad cluster
+      );
+    } else {
+      callback(17.5, 78.5);
+    }
+  }
+
+  // ----------------------------------------------------------
+  // Panchang loading
+  // ----------------------------------------------------------
+
+  function loadPanchang(lat, lon) {
+    show('loading');
+    hide('app-main');
+
+    google.script.run
+      .withSuccessHandler(function (panchang) {
+        state.panchang = panchang;
+        renderPanchang(panchang);
+        loadContent(panchang);
+      })
+      .withFailureHandler(function (err) {
+        showToast('పంచాంగం లోడ్ కాలేదు: ' + err.message);
+        hide('loading');
+        show('app-main');
+      })
+      .getTodayPanchang(lat, lon);
+  }
+
+  function renderPanchang(p) {
+    var today = new Date();
+    var dateStr = today.toLocaleDateString('te-IN', {
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
+    setText('p-date', dateStr);
+    setText('p-thithi',    p.thithiName    || '—');
+    setText('p-vara',      p.varaName      || '—');
+    setText('p-nakshatra', p.nakshatraName || '—');
+    setText('p-yoga',      p.yogaName      || '—');
+    setText('p-karana',    p.karanaName    || '—');
+    setText('p-sunrise',   formatTime(p.sunrise));
+  }
+
+  function formatTime(iso) {
+    if (!iso) return '—';
+    try { return new Date(iso).toLocaleTimeString('te-IN', { hour: '2-digit', minute: '2-digit' }); }
+    catch (e) { return iso; }
+  }
+
+  // ----------------------------------------------------------
+  // Content loading (slokams + rituals)
+  // ----------------------------------------------------------
+
+  function loadContent(panchang) {
+    var userCtx = state.user ? state.user.horoscope : null;
+
+    google.script.run
+      .withSuccessHandler(function (content) {
+        state.content = content;
+        renderRituals(content.rituals);
+        renderSlokams(content.slokams);
+        hide('loading');
+        show('app-main');
+      })
+      .withFailureHandler(function (err) {
+        showToast('కంటెంట్ లోడ్ కాలేదు: ' + err.message);
+        hide('loading');
+        show('app-main');
+      })
+      .getDailyContent(panchang, userCtx);
+  }
+
+  // ----------------------------------------------------------
+  // Render rituals
+  // ----------------------------------------------------------
+
+  function renderRituals(rituals) {
+    var container = document.getElementById('rituals-list');
+    if (!rituals || rituals.length === 0) {
+      container.innerHTML = '<p class="empty-msg">ఈ రోజు విధి అందుబాటులో లేదు.</p>';
+      return;
+    }
+
+    container.innerHTML = rituals.map(function (r) {
+      var steps = (r.steps || []).map(function (s) {
+        return '<div class="ritual-step">'
+          + '<div class="step-num">' + s.step + '</div>'
+          + '<div class="step-content">'
+          + '<div class="step-text" data-telugu="' + esc(s.telugu) + '" data-devanagari="' + esc(s.devanagari) + '" data-transliteration="' + esc(s.transliteration) + '">'
+          + esc(s.telugu)
+          + '</div>'
+          + (s.meaning ? '<div class="step-meaning">' + esc(s.meaning) + '</div>' : '')
+          + '</div>'
+          + '</div>';
+      }).join('');
+
+      return '<div class="ritual-card">'
+        + '<div class="ritual-header">'
+        + '<span class="ritual-title" data-telugu="' + esc(r.titleTelugu) + '" data-devanagari="' + esc(r.titleDevanagari) + '" data-transliteration="' + esc(r.titleEn) + '">' + esc(r.titleTelugu) + '</span>'
+        + (r.durationMins ? '<span class="ritual-duration">' + r.durationMins + ' నిమిషాలు</span>' : '')
+        + '</div>'
+        + '<div class="ritual-steps">' + steps + '</div>'
+        + '</div>';
+    }).join('');
+  }
+
+  // ----------------------------------------------------------
+  // Render slokams
+  // ----------------------------------------------------------
+
+  function renderSlokams(slokams) {
+    var container = document.getElementById('slokams-list');
+    if (!slokams || slokams.length === 0) {
+      container.innerHTML = '<p class="empty-msg">ఈ రోజు శ్లోకాలు అందుబాటులో లేవు.</p>';
+      return;
+    }
+
+    container.innerHTML = slokams.map(function (s) {
+      return '<div class="slokam-card">'
+        + '<div class="slokam-text" data-telugu="' + esc(s.telugu) + '" data-devanagari="' + esc(s.devanagari) + '" data-transliteration="' + esc(s.transliteration) + '">'
+        + esc(s.telugu)
+        + '</div>'
+        + (s.meaning ? '<div class="slokam-meaning">' + esc(s.meaning) + '</div>' : '')
+        + (s.source  ? '<div class="slokam-source">' + esc(s.source) + '</div>' : '')
+        + '</div>';
+    }).join('');
+  }
+
+  // ----------------------------------------------------------
+  // Script switching
+  // ----------------------------------------------------------
+
+  function setScript(script) {
+    state.script = script;
+
+    // Update toggle buttons
+    document.querySelectorAll('.script-btn').forEach(function (btn) {
+      btn.classList.toggle('active', btn.dataset.script === script);
+    });
+
+    // Update all data-* text nodes
+    document.querySelectorAll('[data-telugu]').forEach(function (el) {
+      el.textContent = el.dataset[script] || el.dataset.telugu || '';
+    });
+  }
+
+  // ----------------------------------------------------------
+  // Tab switching
+  // ----------------------------------------------------------
+
+  function switchTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll('.tab-btn').forEach(function (btn) {
+      btn.classList.toggle('active', btn.dataset.tab === tab);
+    });
+    document.querySelectorAll('.tab-content').forEach(function (sec) {
+      sec.classList.toggle('active', sec.id === 'tab-' + tab);
+    });
+  }
+
+  // ----------------------------------------------------------
+  // Auth
+  // ----------------------------------------------------------
+
+  function toggleAuth() {
+    if (state.user) {
+      signOut();
+    } else {
+      signIn();
+    }
+  }
+
+  function signIn() {
+    // GAS web app uses the signed-in Google account automatically.
+    // Show profile form for additional data (DOB, birth place).
+    switchTab('profile');
+    hide('profile-guest');
+    show('profile-form');
+  }
+
+  function signOut() {
+    state.user = null;
+    setText('auth-label', 'Sign In');
+    switchTab('vidhi');
+    hide('profile-form');
+    hide('profile-summary');
+    show('profile-guest');
+  }
+
+  function continueAsGuest() {
+    switchTab('vidhi');
+  }
+
+  // ----------------------------------------------------------
+  // Profile save
+  // ----------------------------------------------------------
+
+  function saveProfile() {
+    var profile = {
+      name:       document.getElementById('f-name').value,
+      dob:        document.getElementById('f-dob').value,
+      birthPlace: document.getElementById('f-birthplace').value,
+      birthLat:   parseFloat(document.getElementById('f-lat').value),
+      birthLon:   parseFloat(document.getElementById('f-lon').value),
+    };
+
+    if (!profile.dob || !profile.birthLat || !profile.birthLon) {
+      showToast('దయచేసి అన్ని వివరాలు నమోదు చేయండి.');
+      return;
+    }
+
+    google.script.run
+      .withSuccessHandler(function (result) {
+        if (result.success) {
+          showToast('వివరాలు సేవ్ అయ్యాయి.');
+          loadHoroscope();
+        } else {
+          showToast('సేవ్ కాలేదు: ' + (result.error || 'Unknown error'));
+        }
+      })
+      .withFailureHandler(function (err) {
+        showToast('Error: ' + err.message);
+      })
+      .saveUserProfile(profile);
+  }
+
+  function loadHoroscope() {
+    google.script.run
+      .withSuccessHandler(function (horoscope) {
+        if (horoscope) {
+          renderHoroscope(horoscope);
+          hide('profile-form');
+          show('profile-summary');
+          state.user = { horoscope: horoscope };
+          setText('auth-label', 'Sign Out');
+          // Reload content with personalization
+          if (state.panchang) loadContent(state.panchang);
+        }
+      })
+      .withFailureHandler(function () {})
+      .getUserHoroscope();
+  }
+
+  function renderHoroscope(h) {
+    var RASHI_NAMES = ['మేషం','వృషభం','మిథునం','కర్కాటకం','సింహం','కన్య','తుల','వృశ్చికం','ధనస్సు','మకరం','కుంభం','మీనం'];
+    var container = document.getElementById('horoscope-summary');
+    container.innerHTML = [
+      row('లగ్నం',      RASHI_NAMES[(h.lagna - 1)] || h.lagna),
+      row('జన్మరాశి',   RASHI_NAMES[(h.rashi - 1)] || h.rashi),
+      row('జన్మనక్షత్రం', h.nakshatra),
+      row('ప్రస్తుత దశ', h.currentDasa || '—'),
+    ].join('');
+
+    function row(label, value) {
+      return '<div class="horoscope-row"><span class="h-label">' + label + '</span><span class="h-value">' + (value || '—') + '</span></div>';
+    }
+  }
+
+  // ----------------------------------------------------------
+  // Utility
+  // ----------------------------------------------------------
+
+  function show(id)  { var el = document.getElementById(id); if (el) el.style.display = ''; }
+  function hide(id)  { var el = document.getElementById(id); if (el) el.style.display = 'none'; }
+  function setText(id, txt) { var el = document.getElementById(id); if (el) el.textContent = txt; }
+  function esc(str)  { return (str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  function showToast(msg) {
+    var el = document.getElementById('toast');
+    el.textContent = msg;
+    el.style.display = 'block';
+    setTimeout(function () { el.style.display = 'none'; }, 3500);
+  }
+
+  // ----------------------------------------------------------
+  // Public
+  // ----------------------------------------------------------
+  return {
+    init:           init,
+    setScript:      setScript,
+    switchTab:      switchTab,
+    toggleAuth:     toggleAuth,
+    signIn:         signIn,
+    signOut:        signOut,
+    continueAsGuest:continueAsGuest,
+    saveProfile:    saveProfile,
+  };
+
+})();
+
+// Boot on load
+document.addEventListener('DOMContentLoaded', App.init);
+</script>
